@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Keras 웹 애플리케이션</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 0;
+        }
+        #header {
+            background-color: #f0f0f0;
+            padding: 20px;
+            text-align: center;
+        }
+        #usage-guide {
+            background-color: #e7f3fe;
+            padding: 20px;
+            margin: 20px;
+            border: 1px solid #cce0ff;
+        }
+        #main-container {
+            display: flex;
+        }
+        #sidebar {
+            width: 250px;
+            background-color: #f8f8f8;
+            padding: 20px;
+        }
+        #model-builder {
+            flex-grow: 1;
+            padding: 20px;
+            border-left: 1px solid #ddd;
+        }
+        .component {
+            border: 1px solid #ccc;
+            padding: 10px;
+            margin-bottom: 10px;
+            cursor: grab;
+        }
+        #model-canvas {
+            border: 2px dashed #ccc;
+            min-height: 400px;
+            padding: 20px;
+        }
+        .layer {
+            border: 1px solid #99c2ff;
+            background-color: #cce0ff;
+            padding: 15px;
+            margin-bottom: 10px;
+        }
+        .layer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .layer .delete-btn {
+            cursor: pointer;
+            color: red;
+        }
+        .hyperparameters {
+            display: none;
+            margin-top: 10px;
+        }
+        .action-buttons {
+            margin-top: 20px;
+        }
+        .action-buttons button {
+            padding: 10px 20px;
+            color: white;
+            border: none;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        #generate-model-btn {
+            background-color: #4CAF50;
+        }
+        #download-model-btn {
+            background-color: #008CBA;
+        }
+        #model-summary {
+            margin-top: 20px;
+            white-space: pre-wrap;
+            background-color: #f0f0f0;
+            padding: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <h1>Keras 모델 빌더</h1>
+    </div>
+
+    <div id="usage-guide">
+        <h2>사용 방법</h2>
+        <ol>
+            <li>사이드바에서 구성 요소를 드래그하여 모델 캔버스에 놓습니다.</li>
+            <li>레이어의 "하이퍼파라미터 전환" 버튼을 클릭하여 하이퍼파라미터를 표시하고 수정합니다.</li>
+            <li>"모델 생성" 버튼을 클릭하여 Keras 모델을 만들고 요약을 확인합니다.</li>
+            <li>"모델 다운로드" 버튼을 클릭하여 생성된 모델을 `.h5` 파일로 다운로드합니다.</li>
+        </ol>
+    </div>
+
+    <div id="main-container">
+        <div id="sidebar">
+            <h2>구성 요소</h2>
+            <div class="component" draggable="true" data-type="Dense" title="표준 완전 연결 레이어입니다.">Dense Layer</div>
+            <div class="component" draggable="true" data-type="Conv2D" title="이미지 처리에 자주 사용되는 2D 컨볼루션 레이어입니다.">Conv2D Layer</div>
+            <div class="component" draggable="true" data-type="MaxPooling2D" title="입력 창에서 최대값을 취하여 공간 차원을 따라 입력을 다운샘플링합니다.">MaxPooling2D Layer</div>
+            <div class="component" draggable="true" data-type="Flatten" title="입력을 평탄화합니다. 배치 크기에는 영향을 미치지 않습니다.">Flatten Layer</div>
+            <div class="component" draggable="true" data-type="Dropout" title="과적합을 방지하기 위해 입력에 드롭아웃을 적용합니다.">Dropout Layer</div>
+        </div>
+        <div id="model-builder">
+            <h2>모델 캔버스</h2>
+            <div id="model-canvas"></div>
+            <div class="action-buttons">
+                <button id="generate-model-btn">모델 생성</button>
+                <button id="download-model-btn">모델 다운로드</button>
+            </div>
+            <div id="model-summary"></div>
+        </div>
+    </div>
+
+    <script>
+        const modelCanvas = document.getElementById('model-canvas');
+
+        document.querySelectorAll('.component').forEach(component => {
+            component.addEventListener('dragstart', (e) => {
+                e.dataTransfer.setData('text/plain', e.target.dataset.type);
+            });
+        });
+
+        modelCanvas.addEventListener('dragover', (e) => e.preventDefault());
+
+        modelCanvas.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const layerType = e.dataTransfer.getData('text/plain');
+            addLayerToCanvas(layerType);
+        });
+
+        function addLayerToCanvas(layerType) {
+            const layerElement = document.createElement('div');
+            layerElement.classList.add('layer');
+            
+            let hyperparametersHtml = '';
+            if (layerType === 'Dense') {
+                hyperparametersHtml = `<div class="hyperparameters"><label>유닛: <input type="number" name="units" value="128"></label></div>`;
+            } else if (layerType === 'Conv2D') {
+                hyperparametersHtml = `<div class="hyperparameters"><label>필터: <input type="number" name="filters" value="32"></label><label>커널 크기: <input type="text" name="kernel_size" value="(3, 3)"></label></div>`;
+            } else if (layerType === 'MaxPooling2D') {
+                hyperparametersHtml = `<div class="hyperparameters"><label>풀 크기: <input type="text" name="pool_size" value="(2, 2)"></label></div>`;
+            } else if (layerType === 'Dropout') {
+                hyperparametersHtml = `<div class="hyperparameters"><label>비율: <input type="number" name="rate" step="0.1" value="0.5"></label></div>`;
+            }
+
+            layerElement.innerHTML = `<div class="layer-header"><span>${layerType}</span><span class="delete-btn" onclick="this.parentElement.parentElement.remove()">X</span></div>${hyperparametersHtml}`;
+            
+            if (hyperparametersHtml) {
+                const toggleBtn = document.createElement('button');
+                toggleBtn.innerText = '하이퍼파라미터 전환';
+                toggleBtn.onclick = () => {
+                    const params = layerElement.querySelector('.hyperparameters');
+                    params.style.display = params.style.display === 'none' ? 'block' : 'none';
+                };
+                layerElement.querySelector('.layer-header').appendChild(toggleBtn);
+            }
+
+            modelCanvas.appendChild(layerElement);
+        }
+
+        function getModelLayersFromCanvas() {
+            const modelLayers = [];
+            modelCanvas.querySelectorAll('.layer').forEach(layerElement => {
+                const layerType = layerElement.querySelector('.layer-header span').innerText;
+                const layer = { type: layerType, params: {} };
+                layerElement.querySelectorAll('input').forEach(input => {
+                    layer.params[input.name] = input.value;
+                });
+                modelLayers.push(layer);
+            });
+            return modelLayers;
+        }
+
+        document.getElementById('generate-model-btn').addEventListener('click', () => {
+            const modelLayers = getModelLayersFromCanvas();
+            fetch('/generate_model', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ layers: modelLayers }),
+            })
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('model-summary').innerText = data.summary;
+            });
+        });
+
+        document.getElementById('download-model-btn').addEventListener('click', () => {
+            const modelLayers = getModelLayersFromCanvas();
+            fetch('/download_model', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ layers: modelLayers }),
+            })
+            .then(response => response.blob())
+            .then(blob => {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = 'model.h5';
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+            });
+        });
+    </script>
+</body>
+</html>
